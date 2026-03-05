@@ -4,6 +4,7 @@ import { ComparisonSlider } from '@/components/ComparisonSlider';
 import { HowItWorks } from '@/components/HowItWorks';
 import { Pricing } from '@/components/Pricing';
 
+
 export const metadata = {
     title: 'MoneyChaser | Stop Wasting Money on Subscriptions',
     description: 'Find every forgotten trial, sneaky price hike, and duplicate charge in seconds. Save an average of $512/year with MoneyChaser.',
@@ -46,7 +47,7 @@ export default function LandingPage() {
                         <h1 className="text-5xl md:text-7xl font-bold tracking-tighter leading-[1.1]">
                             Stop paying for <br />
                             <span className="text-transparent bg-clip-text bg-gradient-to-r from-white to-neutral-500">
-                                things you don't use.
+                                things you don&apos;t use.
                             </span>
                         </h1>
 
@@ -82,6 +83,8 @@ export default function LandingPage() {
                 </div>
             </section>
 
+
+
             <HowItWorks />
 
             <Pricing />
@@ -108,7 +111,7 @@ export default function LandingPage() {
                         </div>
                         <div className="p-6 rounded-xl bg-white/5 border border-white/10">
                             <div className="text-primary font-bold mb-2">03. Ephemeral Analysis</div>
-                            <p className="text-sm text-neutral-400">Our AI scans your email headers in memory and discards the data immediately after analysis. We don't read your personal emails.</p>
+                            <p className="text-sm text-neutral-400">Our AI scans your email headers in memory and discards the data immediately after analysis. We don&apos;t read your personal emails.</p>
                         </div>
                     </div>
                 </div>

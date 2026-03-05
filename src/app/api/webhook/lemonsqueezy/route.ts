@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
+export const dynamic = 'force-dynamic';
 import crypto from 'crypto';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import { logger } from '@/lib/logger';
 
 export async function POST(req: Request) {
     try {
@@ -9,7 +11,7 @@ export async function POST(req: Request) {
 
         // 1. Validate Secret Existence
         if (!secret) {
-            console.error('LEMON_SQUEEZY_WEBHOOK_SECRET is missing');
+            logger.error('LEMON_SQUEEZY_WEBHOOK_SECRET is missing')
             return new NextResponse('Server configuration error', { status: 500 });
         }
 
@@ -19,14 +21,14 @@ export async function POST(req: Request) {
         const signatureHeader = req.headers.get('x-signature');
 
         if (!signatureHeader) {
-            console.error('Missing X-Signature header');
+            logger.warn('Missing X-Signature header')
             return new NextResponse('Missing signature', { status: 400 });
         }
 
         const signature = Buffer.from(signatureHeader, 'utf8');
 
         if (digest.length !== signature.length || !crypto.timingSafeEqual(digest, signature)) {
-            console.error('Invalid signature');
+            logger.warn('Invalid signature for Lemon Squeezy webhook')
             return new NextResponse('Invalid signature', { status: 400 });
         }
 
@@ -38,7 +40,15 @@ export async function POST(req: Request) {
         console.log(`[Webhook] Processing event: ${eventName}, ID: ${data.id}`);
 
         // 4. Handle Subscription Events
-        if (eventName === 'subscription_created' || eventName === 'subscription_updated' || eventName === 'subscription_payment_success') {
+        const subscriptionEvents = [
+            'subscription_created',
+            'subscription_updated',
+            'subscription_cancelled',
+            'subscription_expired',
+            'subscription_payment_success'
+        ];
+
+        if (subscriptionEvents.includes(eventName)) {
             const attributes = data.attributes;
             const customerId = attributes.customer_id.toString();
             const userEmail = attributes.user_email;
@@ -52,6 +62,8 @@ export async function POST(req: Request) {
                 planStatus = 'free';
             }
 
+            logger.info(`[Webhook] Processing subscription event`, { eventName, customerId, userEmail, status, planStatus });
+
             // 5. Update Database
             // We prioritize user_id from custom_data, then fallback to email
             let profileToUpdate = null;
@@ -60,7 +72,7 @@ export async function POST(req: Request) {
             console.log(`[Webhook] Looking for user with ID: ${customUserId} or Email: ${userEmail}`);
 
             if (customUserId) {
-                const { data: userById, error: idError } = await supabaseAdmin
+                const { data: userById } = await supabaseAdmin
                     .from('profiles')
                     .select('id, email')
                     .eq('id', customUserId)
@@ -68,14 +80,14 @@ export async function POST(req: Request) {
 
                 if (userById) {
                     profileToUpdate = userById;
-                    console.log(`[Webhook] User found by ID: ${profileToUpdate.id}`);
+                    logger.debug(`[Webhook] User found by ID`, { user_id: profileToUpdate.id });
                 } else {
-                    console.warn(`[Webhook] provided user_id ${customUserId} not found, falling back to email`);
+                    logger.warn(`[Webhook] provided user_id not found, falling back to email`, { customUserId });
                 }
             }
 
             if (!profileToUpdate) {
-                const { data: userByEmail, error: emailError } = await supabaseAdmin
+                const { data: userByEmail } = await supabaseAdmin
                     .from('profiles')
                     .select('id, email')
                     .eq('email', userEmail)
@@ -85,7 +97,7 @@ export async function POST(req: Request) {
             }
 
             if (!profileToUpdate) {
-                console.error(`[Webhook] User NOT found for email: ${userEmail} or ID: ${customUserId}`);
+                logger.error(`[Webhook] User NOT found`, { userEmail, customUserId });
                 // Return 200 so LemonSqueezy doesn't keep retrying if it's a non-existent user error
                 return new NextResponse('User not found', { status: 200 });
             }
@@ -100,19 +112,20 @@ export async function POST(req: Request) {
                 .eq('id', profileToUpdate.id);
 
             if (updateError) {
-                console.error('[Webhook] Database update failed:', updateError.message);
+                logger.error('[Webhook] Database update failed', { user_id: profileToUpdate.id }, updateError);
                 return new NextResponse('Database error', { status: 500 });
             }
 
-            console.log(`[Webhook] SUCCESS: Updated plan to ${planStatus} for user ${profileToUpdate.email} (${profileToUpdate.id})`);
+            logger.info(`[Webhook] SUCCESS: Updated plan`, { planStatus, email: profileToUpdate.email, user_id: profileToUpdate.id });
         } else {
-            console.log(`[Webhook] Unhandled event type: ${eventName}`);
+            logger.debug(`[Webhook] Unhandled event type: ${eventName}`);
         }
 
         return new NextResponse('Webhook processed', { status: 200 });
 
-    } catch (err: any) {
-        console.error('[Webhook] System Error:', err);
-        return new NextResponse(`Server Error: ${err.message}`, { status: 500 });
+    } catch (err: unknown) {
+        const error = err as Error;
+        console.error('[Webhook] System Error:', error);
+        return new NextResponse(`Server Error: ${error.message}`, { status: 500 });
     }
 }

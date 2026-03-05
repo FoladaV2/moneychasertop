@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { GlassCard } from '@/components/GlassCard';
-import { Trash2, AlertTriangle, X } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
+import Image from 'next/image';
 import { cn } from '@/lib/utils';
 
 // Define the subscription type locally or import if shared
@@ -12,8 +13,11 @@ export interface Subscription {
     name: string;
     amount: number;
     frequency?: string;
-    logo?: string; // Optional URL or initial
-    color?: string; // Optional brand color
+    logo?: string;
+    color?: string;
+    last_billed_date?: string;
+    cancellation_link?: string;
+    is_ghost?: boolean;
 }
 
 interface ShatterCardProps {
@@ -26,28 +30,42 @@ interface ShatterCardProps {
 export function ShatterCard({ subscription, isPro, onUpgradeRequest, onKill }: ShatterCardProps) {
     const [isExploding, setIsExploding] = useState(false);
 
-    // Generate deterministic fragments based on ID to avoid hydration mismatch
-    // Or just random since it's client-side only (use client directive)
-    // We'll use random for more dynamic feel on interaction
+    // Fragments for the shatter effect
     const fragments = Array.from({ length: 12 }).map((_, i) => ({
         id: i,
-        x: (Math.random() - 0.5) * 200, // Explode outward
+        x: (Math.random() - 0.5) * 200,
         y: (Math.random() - 0.5) * 200,
-        rotate: (Math.random() - 0.5) * 720, // Spin wildly
-        scale: Math.random() * 0.5 + 0.2, // Random sizes
+        rotate: (Math.random() - 0.5) * 720,
+        scale: Math.random() * 0.5 + 0.2,
         delay: Math.random() * 0.1,
     }));
 
-    const handleKill = () => {
+    const handleKill = (e: React.MouseEvent) => {
+        e.stopPropagation();
         if (!isPro) {
             onUpgradeRequest();
             return;
         }
+
+        // Open cancellation link if it exists - actual "Kill" action
+        if (subscription.cancellation_link) {
+            window.open(subscription.cancellation_link, '_blank');
+        }
+
         setIsExploding(true);
-        // Wait for animation to finish before calling parent callback
         setTimeout(() => {
             onKill(subscription.id, subscription.amount);
         }, 600);
+    };
+
+    const formatDate = (dateStr?: string) => {
+        if (!dateStr) return 'Active';
+        try {
+            const date = new Date(dateStr);
+            return `Billed ${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+        } catch {
+            return 'Active';
+        }
     };
 
     return (
@@ -66,11 +84,10 @@ export function ShatterCard({ subscription, isPro, onUpgradeRequest, onKill }: S
                             {/* Background Glow on Hover */}
                             <div className="absolute inset-0 bg-gradient-to-br from-red-500/0 via-transparent to-transparent group-hover:from-red-500/10 transition-colors duration-500 pointer-events-none" />
 
-                            {/* Kill Button - always visible on mobile, hover on desktop */}
+                            {/* Kill Button */}
                             <div className="absolute top-4 right-4 z-20 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all duration-300 transform md:translate-y-2 md:group-hover:translate-y-0">
                                 <button
                                     onClick={handleKill}
-                                    aria-label={isPro ? `Cancel ${subscription.name} subscription` : 'Upgrade to Pro to cancel subscriptions'}
                                     className={cn(
                                         "flex items-center gap-2 px-3 py-2 md:py-1.5 text-xs font-bold uppercase tracking-wider rounded-md shadow-lg transition-all active:scale-95",
                                         !isPro
@@ -78,60 +95,70 @@ export function ShatterCard({ subscription, isPro, onUpgradeRequest, onKill }: S
                                             : "bg-red-500 hover:bg-red-600 text-white hover:shadow-red-500/40"
                                     )}
                                 >
-                                    {!isPro ? (
-                                        <>
-                                            <span className="blur-[2px] select-none">Kill</span>
-                                            <span className="absolute inset-0 flex items-center justify-center">
-                                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-lock"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-                                            </span>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Trash2 className="h-3 w-3" />
-                                            Kill
-                                        </>
+                                    {!isPro && (
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-lock mr-1"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
                                     )}
+                                    {isPro && <Trash2 className="h-3 w-3" />}
+                                    Kill
                                 </button>
                             </div>
 
                             {/* Header */}
-                            <div className="flex items-start justify-between relative z-10">
+                            <div className={cn("flex items-start justify-between relative z-10", !isPro && "filter blur-md transition-all group-hover:blur-sm")}>
                                 <div className="flex items-center gap-3">
-                                    <div className={cn(
-                                        "h-10 w-10 rounded-lg flex items-center justify-center text-lg font-bold text-white shadow-inner",
-                                        subscription.color ? `bg-[${subscription.color}]` : "bg-gradient-to-br from-neutral-700 to-neutral-800"
-                                    )}>
+                                    <div
+                                        className="h-10 w-10 rounded-lg flex items-center justify-center text-lg font-bold text-white shadow-inner"
+                                        style={{ backgroundColor: subscription.color || '#333333' }}
+                                    >
                                         {subscription.logo ? (
-                                            <img src={subscription.logo} alt={subscription.name} className="h-6 w-6 object-contain" />
+                                            subscription.logo.startsWith('http') ? (
+                                                <div className="relative h-6 w-6">
+                                                    <Image src={subscription.logo} alt={subscription.name} fill className="object-contain" />
+                                                </div>
+                                            ) : (
+                                                <span className="text-xl">{subscription.logo}</span>
+                                            )
                                         ) : (
                                             subscription.name.charAt(0)
                                         )}
                                     </div>
                                     <div>
-                                        <h3 className="font-semibold text-white leading-tight">{subscription.name}</h3>
+                                        <div className="flex items-center gap-2">
+                                            <h3 className="font-semibold text-white leading-tight">{subscription.name}</h3>
+                                            {subscription.is_ghost && (
+                                                <span className="bg-primary/20 text-primary text-[8px] px-1.5 py-0.5 rounded border border-primary/30 uppercase font-black tracking-tighter">GHOST</span>
+                                            )}
+                                        </div>
                                         <p className="text-xs text-neutral-400 capitalize">{subscription.frequency || 'Monthly'}</p>
                                     </div>
                                 </div>
                             </div>
 
                             {/* Amount */}
-                            <div className="relative z-10 mt-4">
+                            <div className={cn("relative z-10 mt-4", !isPro && "filter blur-md transition-all group-hover:blur-sm")}>
                                 <div className="flex items-baseline gap-1">
                                     <span className="text-2xl font-bold text-white tracking-tight">
-                                        ${subscription.amount.toFixed(2)}
+                                        ${Number(subscription.amount).toFixed(2)}
                                     </span>
                                     <span className="text-xs text-neutral-500">/mo</span>
                                 </div>
-                                {/* "Wasting" indicator */}
-                                <div className="flex items-center gap-1 mt-1 text-xs text-red-400 font-medium opacity-0 group-hover:opacity-100 transition-opacity delay-100">
-                                    <AlertTriangle className="h-3 w-3" />
-                                    <span>Potential loss detected</span>
-                                </div>
+
+                                {subscription.cancellation_link && isPro && (
+                                    <a
+                                        href={subscription.cancellation_link}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1.5 mt-2 text-[10px] text-neutral-400 hover:text-white transition-colors"
+                                    >
+                                        Manage Subscription
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
+                                    </a>
+                                )}
                             </div>
 
                             {/* Footer / Status */}
                             <div className="mt-auto relative z-10 pt-4 border-t border-white/5 flex justify-between items-center text-xs text-neutral-500">
-                                <span>Active since 2024</span>
+                                <span>{formatDate(subscription.last_billed_date)}</span>
                                 <span className="flex items-center gap-1.5">
                                     <span className="relative flex h-2 w-2">
                                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-500 opacity-75"></span>

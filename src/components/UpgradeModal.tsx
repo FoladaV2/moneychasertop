@@ -59,7 +59,7 @@ export function UpgradeModal({ isOpen, onClose }: UpgradeModalProps) {
 
                                 <h2 className="text-2xl font-bold text-white mb-2">Upgrade to Save</h2>
                                 <p className="text-neutral-400 mb-8">
-                                    The functionality to "Kill" subscriptions and terminate ghost charges is locked for Free users. Stop the leak now.
+                                    The functionality to &quot;Kill&quot; subscriptions and terminate ghost charges is locked for Free users. Stop the leak now.
                                 </p>
 
                                 <div className="w-full space-y-3 mb-8 text-left bg-white/5 p-4 rounded-xl border border-white/5">

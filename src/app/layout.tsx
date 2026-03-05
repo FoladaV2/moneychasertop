@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
+import { Analytics } from "@vercel/analytics/next"
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
@@ -13,7 +14,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://moneychaser.ai'),
+  metadataBase: new URL('https://moneychaser.vercel.app'),
   title: {
     default: "MoneyChaser | Stop Wasting Money on Subscriptions",
     template: "%s | MoneyChaser"
@@ -22,7 +23,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'MoneyChaser | Stop Wasting Money on Subscriptions',
     description: 'The easiest way to find and cancel hidden subscriptions. Save hundreds of dollars in minutes with our AI-powered forensic audit.',
-    url: 'https://moneychaser.ai',
+    url: 'https://moneychaser.vercel.app',
     siteName: 'MoneyChaser',
     locale: 'en_US',
     type: 'website',
@@ -78,6 +79,7 @@ export default function RootLayout({
         suppressHydrationWarning
       >
         {children}
+        <Analytics />
       </body>
     </html>
   );

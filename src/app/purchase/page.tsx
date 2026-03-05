@@ -1,4 +1,5 @@
 'use client';
+export const dynamic = 'force-dynamic';
 
 import { createClient } from '@/lib/supabase/client';
 import { useEffect, useState } from 'react';
@@ -52,7 +53,9 @@ export default function PurchasePage() {
 
     const handleCheckout = (variantId: string) => {
         if (!userId) return;
-        const checkoutUrl = `https://store.lemonsqueezy.com/checkout/buy/${variantId}?checkout[custom][user_id]=${userId}`;
+        const baseUrl = window.location.origin;
+        const redirectUrl = `${baseUrl}/dashboard?payment=success`;
+        const checkoutUrl = `https://store.lemonsqueezy.com/checkout/buy/${variantId}?checkout[custom][user_id]=${userId}&checkout[receipt_button_url]=${redirectUrl}&checkout[receipt_link_url]=${redirectUrl}`;
         window.location.href = checkoutUrl;
     };
 

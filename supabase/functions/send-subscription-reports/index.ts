@@ -1,10 +1,12 @@
+/// <reference path="../shims.d.ts" />
+// @ts-ignore: URL imports are supported by Deno
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY');
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
-Deno.serve(async (req) => {
+Deno.serve(async (req: Request) => {
     if (!RESEND_API_KEY) {
         return new Response(JSON.stringify({ error: 'RESEND_API_KEY is not set' }), { status: 500 });
     }
@@ -34,8 +36,8 @@ Deno.serve(async (req) => {
         if (subError) continue;
 
         // 3. Prepare Email Content
-        const totalSpend = subscriptions.reduce((sum, sub) => sum + Number(sub.monthly_price || 0), 0);
-        const subList = subscriptions.map(s => `<li><strong>${s.service_name}</strong>: $${s.monthly_price}/mo</li>`).join('');
+        const totalSpend = subscriptions.reduce((sum: number, sub: any) => sum + Number(sub.monthly_price || 0), 0);
+        const subList = subscriptions.map((s: any) => `<li><strong>${s.service_name}</strong>: $${s.monthly_price}/mo</li>`).join('');
 
         const emailHtml = `
       <div style="font-family: sans-serif; background-color: #050505; color: #ffffff; padding: 40px; border-radius: 10px;">

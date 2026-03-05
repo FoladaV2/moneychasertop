@@ -1,10 +1,11 @@
 'use client';
+export const dynamic = 'force-dynamic';
 
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { GlassCard } from '@/components/GlassCard';
-import { ShieldCheck, Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
+import { Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -44,8 +45,9 @@ export default function LoginPage() {
                 if (signUpError) throw signUpError;
                 setMessage('Check your email to confirm your account.');
             }
-        } catch (err: any) {
-            setError(err.message || 'An authentication error occurred.');
+        } catch (err: unknown) {
+            const error = err as Error;
+            setError(error.message || 'An authentication error occurred.');
         } finally {
             setLoading(false);
         }

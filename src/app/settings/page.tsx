@@ -1,6 +1,7 @@
 'use client';
+export const dynamic = 'force-dynamic';
 
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Sidebar } from "@/components/Sidebar";
 import { GlassCard } from "@/components/GlassCard";
 import { Settings, User, Bell, Shield, CreditCard, ChevronRight } from "lucide-react";
@@ -37,8 +38,20 @@ export default function SettingsPage() {
         };
         init();
     }, [supabase]);
+    interface SettingsItem {
+        label: string;
+        value: string;
+        action: string | null;
+        highlight?: boolean;
+    }
 
-    const settingsSections = [
+    interface SettingsSection {
+        title: string;
+        icon: React.ElementType;
+        items: SettingsItem[];
+    }
+
+    const settingsSections: SettingsSection[] = [
         {
             title: 'Account',
             icon: User,
@@ -98,7 +111,10 @@ export default function SettingsPage() {
             <Sidebar />
 
             <main className="flex-1 flex flex-col min-h-screen relative overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-neutral-900 via-background to-background">
-                <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-primary/20 blur-[120px] rounded-full pointer-events-none mix-blend-screen animate-pulse duration-[5000ms]" />
+                <div
+                    className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-primary/20 blur-[120px] rounded-full pointer-events-none mix-blend-screen animate-pulse"
+                    style={{ animationDuration: '5000ms' }}
+                />
 
                 <div className="flex-1 overflow-y-auto pt-20 md:pt-0 p-4 md:p-8 z-10 custom-scrollbar flex flex-col">
                     <header className="mb-8 md:mb-12">
@@ -114,7 +130,7 @@ export default function SettingsPage() {
                         animate={{ opacity: 1, y: 0 }}
                         className="space-y-6 max-w-2xl"
                     >
-                        {settingsSections.map((section, index) => (
+                        {settingsSections.map((section) => (
                             <GlassCard key={section.title} className="p-6" hover>
                                 <div className="flex items-center gap-3 mb-4">
                                     <div className="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center border border-primary/20">
@@ -124,7 +140,7 @@ export default function SettingsPage() {
                                 </div>
 
                                 <div className="space-y-4">
-                                    {section.items.map((item, itemIndex) => (
+                                    {section.items.map((item) => (
                                         <div
                                             key={item.label}
                                             className="flex items-center justify-between py-3 border-b border-white/5 last:border-0"

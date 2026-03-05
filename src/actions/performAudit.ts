@@ -6,6 +6,7 @@ import { ImapFlow } from 'imapflow'
 import { simpleParser } from 'mailparser'
 import { auditEmails } from '@/services/auditEmails'
 import { revalidatePath } from 'next/cache'
+import { logger } from '@/lib/logger'
 
 interface EmailData {
     date: Date | undefined;
@@ -42,12 +43,16 @@ export async function performAudit(email: string, appPassword: string) {
             }, { onConflict: 'user_id' })
 
         if (dbError) {
-            console.error('Database error saving credentials:', dbError)
+            logger.error('Database error saving credentials', { user_id: user.id }, dbError)
             return { error: 'Failed to access secure storage.' }
         }
-    } catch (encError) {
-        console.error('Encryption error:', encError)
-        return { error: 'Encryption failed.' }
+    } catch (err) {
+        if (err instanceof Error && err.message.includes('null')) {
+            logger.error('Configuration Error: SUPABASE_SERVICE_ROLE_KEY might be missing', { user_id: user.id })
+            return { error: 'Server misconfiguration: Service Role Key missing.' }
+        }
+        logger.error('Audit Pre-flight error', { user_id: user.id }, err)
+        return { error: 'Failed to initialize secure audit. Check server logs.' }
     }
 
     // 2. Perform Live Scan
@@ -95,7 +100,7 @@ export async function performAudit(email: string, appPassword: string) {
                         subject: parsed.subject,
                         textBody: parsed.text
                     })
-                } catch (parseError) {
+                } catch {
                     // console.error(`Error parsing message ${message.seq}:`, parseError)
                 }
             }
@@ -106,8 +111,8 @@ export async function performAudit(email: string, appPassword: string) {
 
         await client.logout()
 
-    } catch (error) {
-        console.error('IMAP scan error:', error)
+    } catch (err) {
+        logger.error('IMAP scan error: Connection failed', { email, user_id: user.id }, err)
         return { error: 'Connection failed. Please check your App Password.' }
     }
 
@@ -123,13 +128,18 @@ export async function performAudit(email: string, appPassword: string) {
     }
 
     // 4. Save Results
-    // We clear old subscriptions for this user first to have a fresh state? 
-    // Or just append? The prompt implies "Stores this unique user data... personalized". 
-    // Usually duplicates are bad. Let's delete old ones or use upsert if we had IDs.
-    // For now, let's just insert and maybe we duplicate if run twice. 
-    // Ideally we'd wipe specific ones or match.
-    // Let's wipe previous auto-detected ones? Too aggressive.
-    // Let's just insert.
+    // We clear old subscriptions for this user first to have a fresh state
+    const { supabaseAdmin } = await import('@/lib/supabase/admin')
+
+    try {
+        await supabaseAdmin
+            .from('subscriptions')
+            .delete()
+            .eq('user_id', user.id)
+    } catch (deleteError) {
+        console.error('Error clearing old subscriptions:', deleteError)
+        // Continue anyway
+    }
 
     const subscriptionsToInsert = subscriptions.map(sub => ({
         user_id: user.id,
@@ -139,19 +149,26 @@ export async function performAudit(email: string, appPassword: string) {
         last_billed_date: sub.lastBilled,
         cancellation_link: sub.cancellationLink,
         is_ghost: sub.isGhost,
-        logo: '',
-        color: '#333333'
+        logo: sub.logo || '',
+        color: sub.color || '#333333',
+        status: 'active',
+        detected_at: new Date().toISOString()
     }))
 
-    const { supabaseAdmin } = await import('@/lib/supabase/admin')
     const { error: insertError } = await supabaseAdmin
         .from('subscriptions')
         .insert(subscriptionsToInsert)
 
     if (insertError) {
-        console.error('Error saving subscriptions:', insertError)
+        logger.error('Error saving subscriptions', { user_id: user.id }, insertError)
         return { error: 'Failed to save audit results.' }
     }
+
+    // 5. Update last_scanned_at in profile
+    await supabaseAdmin
+        .from('profiles')
+        .update({ last_scanned_at: new Date().toISOString() })
+        .eq('id', user.id)
 
     revalidatePath('/dashboard')
 

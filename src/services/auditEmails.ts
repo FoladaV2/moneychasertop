@@ -1,5 +1,7 @@
+import { ruleBasedAudit } from './ruleAudit';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
+// Keep interfaces as they were for compatibility...
 interface ParsedEmail {
     date: Date | undefined;
     from: string;
@@ -11,24 +13,24 @@ interface Subscription {
     serviceName: string;
     amount: number;
     frequency: 'monthly' | 'yearly' | 'weekly';
-    lastBilled: string; // ISO-Date
+    lastBilled: string;
     cancellationLink: string;
     isGhost: boolean;
+    logo?: string;
+    color?: string;
 }
 
 export async function auditEmails(emails: ParsedEmail[]): Promise<Subscription[]> {
+    // 1. Try Rule-Based Audit first (FREE & FAST)
+    const ruleBasedResults = await ruleBasedAudit(emails);
+
+    // If we found everything we need or if there's no API key, return these
     const apiKey = process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-
-    if (!apiKey) {
-        console.error('Missing NEXT_PUBLIC_GEMINI_API_KEY');
-        return [];
+    if (!apiKey || ruleBasedResults.length > 0) {
+        return ruleBasedResults;
     }
 
-    // If no emails provided, return empty array immediately
-    if (!emails || emails.length === 0) {
-        return [];
-    }
-
+    // 2. Fallback to AI only if rules found nothing and API key is present
     try {
         const genAI = new GoogleGenerativeAI(apiKey);
         const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
@@ -39,8 +41,8 @@ export async function auditEmails(emails: ParsedEmail[]): Promise<Subscription[]
         for (let i = 0; i < emails.length; i += BATCH_SIZE) {
             const currentBatch = emails.slice(i, i + BATCH_SIZE);
 
-            const emailDataForPrompt = currentBatch.map((email, index) => ({
-                id: i + index,
+            const emailDataForPrompt = currentBatch.map((email, idx) => ({
+                id: i + idx,
                 date: email.date ? new Date(email.date).toISOString() : 'Unknown',
                 from: email.from,
                 subject: email.subject,
@@ -62,8 +64,10 @@ export async function auditEmails(emails: ParsedEmail[]): Promise<Subscription[]
           - "amount": number (extract the cost, e.g. 15.99)
           - "frequency": string (infer "monthly", "yearly", or "weekly" based on context or typical billing for the service)
           - "lastBilled": string (ISO 8601 Date string from the email date)
-          - "cancellationLink": string (infer a likely cancellation URL based on your knowledge of the service, e.g. "https://www.netflix.com/cancel")
+          - "cancellationLink": string (Find or infer the most DIRECT possible cancellation or account settings URL, e.g. "https://www.netflix.com/cancel", "https://github.com/settings/billing")
           - "isGhost": boolean (always set to true for now)
+          - "logo": string (a high-quality emoji that represents the service, e.g. "🍿" for Netflix, "🎵" for Spotify, "🐦" for Twitter/X)
+          - "color": string (the primary hex brand color, e.g. "#E50914" for Netflix)
 
           Return ONLY a valid JSON array of these objects.
           If no subscriptions are found, return an empty array [].
@@ -74,21 +78,27 @@ export async function auditEmails(emails: ParsedEmail[]): Promise<Subscription[]
             const response = await result.response;
             const text = response.text();
 
-            // Clean up potential markdown code blocks
             const jsonString = text.replace(/```json\n?|\n?```/g, '').trim();
 
             try {
                 const batchSubscriptions: Subscription[] = JSON.parse(jsonString);
-                allSubscriptions.push(...batchSubscriptions);
+                allSubscriptions.push(...batchSubscriptions.map(s => ({
+                    serviceName: s.serviceName,
+                    amount: s.amount,
+                    frequency: s.frequency as 'monthly' | 'yearly' | 'weekly',
+                    lastBilled: s.lastBilled,
+                    cancellationLink: s.cancellationLink,
+                    isGhost: s.isGhost,
+                    logo: s.logo,
+                    color: s.color
+                })));
             } catch (parseError) {
                 console.error(`Failed to parse Gemini response for batch ${i}:`, parseError);
             }
         }
-
         return allSubscriptions;
-
     } catch (error) {
-        console.error('Error auditing emails with Gemini:', error);
-        return [];
+        console.error('AI Fallback failed:', error);
+        return ruleBasedResults;
     }
 }

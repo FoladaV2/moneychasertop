@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+export const dynamic = 'force-dynamic';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
+
+import { createClient } from '@/lib/supabase/server';
+import { logger } from '@/lib/logger';
 
 interface EmailData {
     date: Date | undefined;
@@ -16,11 +20,20 @@ interface RequestBody {
 
 export async function POST(request: NextRequest) {
     let client: ImapFlow | null = null;
+    const supabase = createClient();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
 
+    if (authError || !user) {
+        return NextResponse.json(
+            { error: 'Unauthorized' },
+            { status: 401 }
+        );
+    }
+    let body: RequestBody | null = null;
     try {
         // Parse request body
-        const body: RequestBody = await request.json();
-        const { email, appPassword } = body;
+        body = await request.json();
+        const { email, appPassword } = body as RequestBody;
 
         // Validate input
         if (!email || !appPassword) {
@@ -44,7 +57,7 @@ export async function POST(request: NextRequest) {
 
         // Connect to Gmail
         await client.connect();
-        console.log('Connected to Gmail IMAP');
+        logger.info('Connected to Gmail IMAP', { user_id: user.id, email });
 
         // Lock the INBOX mailbox
         const lock = await client.getMailboxLock('INBOX');
@@ -85,7 +98,7 @@ export async function POST(request: NextRequest) {
                     const source = message.source;
 
                     if (!source) {
-                        console.warn(`No source for message ${message.seq}`);
+                        logger.warn(`No source for message`, { seq: message.seq });
                         continue;
                     }
 
@@ -102,24 +115,24 @@ export async function POST(request: NextRequest) {
 
                     emailData.push(emailObject);
                 } catch (parseError) {
-                    console.error(`Error parsing message ${message.seq}:`, parseError);
+                    logger.error(`Error parsing message`, { seq: message.seq }, parseError);
                     // Continue processing other messages
                 }
             }
 
 
-            console.log(`Successfully parsed ${emailData.length} emails`);
+            logger.info(`Successfully parsed emails`, { count: emailData.length, user_id: user.id });
 
             // Audit emails using Gemini to find subscriptions
-            let subscriptions: any[] = [];
+            let subscriptions: unknown[] = [];
             try {
-                console.log('Auditing emails with Gemini...');
+                logger.info('Auditing emails with Gemini', { user_id: user.id, email: body?.email });
                 // Dynamically import to avoid circular dependency issues if any, though standard import is fine
                 const { auditEmails } = await import('@/services/auditEmails');
                 subscriptions = await auditEmails(emailData);
-                console.log(`Found ${subscriptions.length} subscriptions`);
-            } catch (auditError) {
-                console.error('Error auditing emails:', auditError);
+                logger.info(`Found subscriptions`, { user_id: user.id, email: body?.email, subscriptionCount: subscriptions.length });
+            } catch (err) {
+                logger.error('Error auditing emails', { user_id: user.id, email: body?.email }, err);
                 // We still return success but with empty subscriptions if audit fails
             }
 
@@ -135,22 +148,22 @@ export async function POST(request: NextRequest) {
             // Release the mailbox lock
             lock.release();
         }
-    } catch (error) {
-        console.error('Error scanning IMAP:', error);
+    } catch (err) {
+        // This catch block handles errors during request parsing, IMAP connection, or fetching
+        logger.error('IMAP scan error: Authentication or connection failed', { user_id: user.id, email: body?.email }, err);
 
-        // Provide more specific error messages
         let errorMessage = 'Failed to scan emails';
         let statusCode = 500;
 
-        if (error instanceof Error) {
-            if (error.message.includes('authentication') || error.message.includes('Invalid credentials')) {
+        if (err instanceof Error) {
+            if (err.message.includes('authentication') || err.message.includes('Invalid credentials')) {
                 errorMessage = 'Authentication failed. Please check your email and app password.';
                 statusCode = 401;
-            } else if (error.message.includes('ENOTFOUND') || error.message.includes('ETIMEDOUT')) {
+            } else if (err.message.includes('ENOTFOUND') || err.message.includes('ETIMEDOUT')) {
                 errorMessage = 'Unable to connect to Gmail IMAP server. Please check your internet connection.';
                 statusCode = 503;
             } else {
-                errorMessage = error.message;
+                errorMessage = err.message;
             }
         }
 
@@ -166,9 +179,9 @@ export async function POST(request: NextRequest) {
         if (client) {
             try {
                 await client.logout();
-                console.log('IMAP connection closed');
+                logger.info('IMAP connection closed', { user_id: user.id, email: body?.email });
             } catch (logoutError) {
-                console.error('Error during logout:', logoutError);
+                logger.error('Error during logout', { user_id: user.id, email: body?.email }, logoutError);
             }
         }
     }

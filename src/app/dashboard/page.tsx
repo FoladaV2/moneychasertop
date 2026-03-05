@@ -1,4 +1,5 @@
 'use client';
+export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useMemo } from 'react';
 import { Sidebar } from "@/components/Sidebar";
@@ -8,10 +9,13 @@ import { ShatterCard, Subscription } from "@/components/ShatterCard";
 import { createClient } from '@/lib/supabase/client';
 import { motion, AnimatePresence } from 'framer-motion';
 import { performAudit } from '@/actions/performAudit';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { CheckCircle2 } from 'lucide-react';
 
-export default function Dashboard() {
+import { Suspense } from 'react';
+
+function DashboardContent() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [isScanning, setIsScanning] = useState(false);
   const [hasScanned, setHasScanned] = useState(false);
@@ -25,10 +29,22 @@ export default function Dashboard() {
   const [killedAmount, setKilledAmount] = useState(0);
   const [isPro, setIsPro] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [, setIsAuthenticated] = useState(false);
 
   const supabase = createClient();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const [showSuccess, setShowSuccess] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('payment') === 'success') {
+      setShowSuccess(true);
+      // Clean up URL
+      window.history.replaceState({}, '', '/dashboard');
+      const timer = setTimeout(() => setShowSuccess(false), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     const init = async () => {
@@ -42,17 +58,19 @@ export default function Dashboard() {
 
         setIsAuthenticated(true);
 
-        // Check Plan
+        // Check Plan and Last Scan
         const { data: profile } = await supabase
           .from('profiles')
-          .select('plan_status')
+          .select('plan_status, last_scanned_at')
           .eq('id', user.id)
           .single();
-
         if (profile && (profile.plan_status === 'pro' || profile.plan_status === 'enterprise')) {
           setIsPro(true);
         }
 
+        if (profile?.last_scanned_at) {
+          setHasScanned(true);
+        }
         // Check for existing subscriptions
         const { data: subs } = await supabase
           .from('subscriptions')
@@ -61,17 +79,16 @@ export default function Dashboard() {
 
         if (subs && subs.length > 0) {
           setSubscriptions(subs);
-          setHasScanned(true);
         }
-      } catch (error) {
-        console.error('Error initializing dashboard:', error);
+      } catch {
+        console.error('Error initializing dashboard');
       } finally {
         // Always set loading to false, regardless of outcome
         setIsLoading(false);
       }
     };
     init();
-  }, [supabase]);
+  }, [supabase, router]);
 
   const totalLeak = useMemo(() => {
     return subscriptions.reduce((acc, sub) => acc + sub.amount, 0);
@@ -114,7 +131,7 @@ export default function Dashboard() {
           if (subs) setSubscriptions(subs);
         }
       }
-    } catch (err) {
+    } catch {
       setScanError('An unexpected error occurred.');
     } finally {
       setIsScanning(false);
@@ -162,10 +179,38 @@ export default function Dashboard() {
       <main className="flex-1 flex flex-col min-h-screen relative overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-neutral-900 via-background to-background">
 
         {/* Background Gradients */}
-        <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-primary/20 blur-[120px] rounded-full pointer-events-none mix-blend-screen animate-pulse duration-[5000ms]" />
+        <div
+          className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-primary/20 blur-[120px] rounded-full pointer-events-none mix-blend-screen animate-pulse"
+          style={{ animationDuration: '5000ms' }}
+        />
 
         {/* Content with mobile header padding */}
         <div className="flex-1 overflow-y-auto pt-20 md:pt-0 p-4 md:p-8 z-10 custom-scrollbar flex flex-col">
+
+          <AnimatePresence>
+            {showSuccess && (
+              <motion.div
+                initial={{ opacity: 0, y: -20, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}
+                className="mb-8 p-4 bg-primary/10 border border-primary/20 rounded-xl flex items-center gap-4 backdrop-blur-md"
+              >
+                <div className="h-10 w-10 rounded-full bg-primary/20 flex items-center justify-center text-primary">
+                  <CheckCircle2 className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-white font-bold">Protocol Activated</h3>
+                  <p className="text-neutral-400 text-sm">Your Pro features are now live. All subscription locks have been removed.</p>
+                </div>
+                <button
+                  onClick={() => setShowSuccess(false)}
+                  className="ml-auto text-neutral-500 hover:text-white transition-colors"
+                >
+                  <Key className="h-4 w-4" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* HEADER */}
           <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 mb-8 md:mb-12">
@@ -233,144 +278,183 @@ export default function Dashboard() {
 
                       <form onSubmit={handleScan} className="space-y-4">
                         <div>
-                          placeholder="your@gmail.com"
+                          <label className="block text-xs uppercase text-neutral-500 mb-1">Email Address</label>
+                          <div className="relative">
+                            <Mail className="absolute left-3 top-3 h-4 w-4 text-neutral-500" />
+                            <input
+                              type="email"
+                              required
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              className="w-full bg-black/50 border border-white/10 rounded-md py-2.5 pl-10 px-4 text-white focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
+                              placeholder="your@gmail.com"
                             />
+                          </div>
                         </div>
-                      </div>
-                      <div>
-                        <label className="block text-xs uppercase text-neutral-500 mb-1">Gmail App Password</label>
-                        <div className="relative">
-                          <Key className="absolute left-3 top-3 h-4 w-4 text-neutral-500" />
-                          <input
-                            type="password"
-                            required
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            className="w-full bg-black/50 border border-white/10 rounded-md py-2.5 pl-10 px-4 text-white focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
-                            placeholder="xxxx xxxx xxxx xxxx"
-                          />
+                        <div>
+                          <label className="block text-xs uppercase text-neutral-500 mb-1">Gmail App Password</label>
+                          <div className="relative">
+                            <Key className="absolute left-3 top-3 h-4 w-4 text-neutral-500" />
+                            <input
+                              type="password"
+                              required
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              className="w-full bg-black/50 border border-white/10 rounded-md py-2.5 pl-10 px-4 text-white focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
+                              placeholder="xxxx xxxx xxxx xxxx"
+                            />
+                          </div>
+                          <div className="flex justify-between items-center mt-1">
+                            <p className="text-[10px] text-neutral-500">
+                              AES-256 Encrypted. Used only for immediate scan.
+                            </p>
+                            <a
+                              href="https://myaccount.google.com/apppasswords"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[10px] text-primary hover:underline"
+                            >
+                              How do I get an App Password?
+                            </a>
+                          </div>
                         </div>
-                        <div className="flex justify-between items-center mt-1">
-                          <p className="text-[10px] text-neutral-500">
-                            AES-256 Encrypted. Used only for immediate scan.
-                          </p>
-                          <a
-                            href="https://myaccount.google.com/apppasswords"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[10px] text-primary hover:underline"
+
+                        {scanError && (
+                          <div className="text-red-500 text-sm bg-red-500/10 p-2 rounded border border-red-500/20">
+                            {scanError}
+                          </div>
+                        )}
+
+                        <div className="pt-4 flex gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setShowScanner(false)}
+                            className="flex-1 py-3 text-neutral-400 hover:text-white transition-colors"
                           >
-                            How do I get an App Password?
-                          </a>
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={isScanning}
+                            className="flex-1 py-3 bg-gradient-to-r from-primary to-emerald-400 text-black font-bold rounded-md hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                          >
+                            {isScanning ? (
+                              <>
+                                <span className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
+                                Scanning...
+                              </>
+                            ) : (
+                              'Find My Subscriptions'
+                            )}
+                          </button>
                         </div>
-                      </div>
-
-                      {scanError && (
-                        <div className="text-red-500 text-sm bg-red-500/10 p-2 rounded border border-red-500/20">
-                          {scanError}
-                        </div>
-                      )}
-
-                      <div className="pt-4 flex gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setShowScanner(false)}
-                          className="flex-1 py-3 text-neutral-400 hover:text-white transition-colors"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={isScanning}
-                          className="flex-1 py-3 bg-gradient-to-r from-primary to-emerald-400 text-black font-bold rounded-md hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                        >
-                          {isScanning ? (
-                            <>
-                              <span className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin" />
-                              Scanning...
-                            </>
-                          ) : (
-                            'Find My Subscriptions'
-                          )}
-                        </button>
-                      </div>
-                    </form>
-                  </GlassCard>
+                      </form>
+                    </GlassCard>
                   </motion.div>
                 )}
-            </AnimatePresence>
+              </AnimatePresence>
             </div>
           )}
 
-        {/* RESULTS STATE */}
-        {hasScanned && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            className="space-y-8"
-          >
-            {/* Stats Row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <GlassCard className="p-6 flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-neutral-500 uppercase">Monthly Burn</p>
-                  <p className="text-3xl font-bold text-white">${totalLeak.toFixed(2)}</p>
-                </div>
-                <TrendingDown className="h-8 w-8 text-neutral-700" />
-              </GlassCard>
-              <GlassCard className={cn(
-                "p-6 flex items-center justify-between",
-                killedAmount > 0 ? "border-green-500/30 bg-green-900/10" : ""
-              )}>
-                <div>
-                  <p className="text-sm text-neutral-500 uppercase">Annual Savings</p>
-                  <p className={cn("text-3xl font-bold transition-all", killedAmount > 0 ? "text-green-400" : "text-white")}>
-                    ${(killedAmount * 12).toFixed(2)}
-                  </p>
-                </div>
-                <ArrowUpRight className={cn("h-8 w-8", killedAmount > 0 ? "text-green-500" : "text-neutral-700")} />
-              </GlassCard>
-              <GlassCard className="p-6 flex items-center justify-between">
-                <div>
-                  <p className="text-sm text-neutral-500 uppercase">Active Subs</p>
-                  <p className="text-3xl font-bold text-white">{subscriptions.length}</p>
-                </div>
-                <Activity className="h-8 w-8 text-neutral-700" />
-              </GlassCard>
-            </div>
-
-            {/* Grid */}
-            <div>
-              <h2 className="text-xl font-semibold text-white mb-6 flex items-center gap-2">
-                <Activity className="h-5 w-5 text-primary" />
-                Identified Targets
-              </h2>
-              <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                <AnimatePresence>
-                  {subscriptions.map((sub) => (
-                    <motion.div
-                      key={sub.id}
-                      layout
-                      initial={{ opacity: 0, scale: 0.9 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.5 }}
-                    >
-                      <ShatterCard
-                        subscription={sub}
-                        onKill={handleKill}
-                        isPro={isPro}
-                        onUpgradeRequest={() => { }} // Should not happen if handling redirect
-                      />
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
+          {/* RESULTS STATE */}
+          {hasScanned && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="space-y-8"
+            >
+              {/* Stats Row */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <GlassCard className="p-6 flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-neutral-500 uppercase">Monthly Burn</p>
+                    <p className="text-3xl font-bold text-white">${totalLeak.toFixed(2)}</p>
+                  </div>
+                  <TrendingDown className="h-8 w-8 text-neutral-700" />
+                </GlassCard>
+                <GlassCard className={cn(
+                  "p-6 flex items-center justify-between",
+                  killedAmount > 0 ? "border-green-500/30 bg-green-900/10" : ""
+                )}>
+                  <div>
+                    <p className="text-sm text-neutral-500 uppercase">Annual Savings</p>
+                    <p className={cn("text-3xl font-bold transition-all", killedAmount > 0 ? "text-green-400" : "text-white")}>
+                      ${(killedAmount * 12).toFixed(2)}
+                    </p>
+                  </div>
+                  <ArrowUpRight className={cn("h-8 w-8", killedAmount > 0 ? "text-green-500" : "text-neutral-700")} />
+                </GlassCard>
+                <GlassCard className="p-6 flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-neutral-500 uppercase">Active Subs</p>
+                    <p className="text-3xl font-bold text-white">{subscriptions.length}</p>
+                  </div>
+                  <Activity className="h-8 w-8 text-neutral-700" />
+                </GlassCard>
               </div>
-            </div>
-          </motion.div>
-        )}
 
-    </div>
+              {/* Grid */}
+              <div>
+                <h2 className="text-xl font-semibold text-white mb-6 flex items-center gap-2">
+                  <Activity className="h-5 w-5 text-primary" />
+                  Identified Targets
+                </h2>
+                <div className="relative">
+                  <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                    <AnimatePresence>
+                      {subscriptions.map((sub) => (
+                        <motion.div
+                          key={sub.id}
+                          layout
+                          initial={{ opacity: 0, scale: 0.9 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.5 }}
+                        >
+                          <ShatterCard
+                            subscription={sub}
+                            onKill={handleKill}
+                            isPro={isPro}
+                            onUpgradeRequest={() => router.push('/purchase')}
+                          />
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                  </div>
+
+                  {!isPro && (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/40 backdrop-blur-[2px] rounded-2xl">
+                      <div className="text-center p-8 bg-neutral-900/90 border border-white/10 rounded-2xl shadow-2xl max-w-sm mx-auto">
+                        <Lock className="h-10 w-10 text-primary mx-auto mb-4" />
+                        <h3 className="text-xl font-bold text-white mb-2">Forensic Audit Locked</h3>
+                        <p className="text-neutral-400 text-sm mb-6">Upgrade to Pro to identify these services and shatter the leaks.</p>
+                        <button
+                          onClick={() => router.push('/purchase')}
+                          className="w-full py-3 bg-primary text-black font-bold rounded-lg hover:bg-white transition-all shadow-lg shadow-primary/20"
+                        >
+                          Unlock Subscriptions
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </motion.div>
+          )}
+
+        </div>
       </main >
     </div >
+  );
+}
+
+export default function Dashboard() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="animate-spin rounded-full h-32 w-32 border-t-2 border-b-2 border-primary"></div>
+      </div>
+    }>
+      <DashboardContent />
+    </Suspense>
   );
 }
